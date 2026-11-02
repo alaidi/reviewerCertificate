@@ -116,7 +116,8 @@ describe('Reviewer Certificate plugin', function() {
 		});
 		cy.get('a[id*="-row-' + rowName + '-settings-button-"]').first().click({force: true});
 		waitJQuery();
-		cy.get('.rc-templates-backend table.pkpTable', {timeout: 30000}).should('be.visible');
+		// The table only appears once a template exists; a fresh journal has none.
+		cy.get('.rc-templates-backend', {timeout: 30000}).should('be.visible');
 	});
 
 	it('Rejects an unknown verification code', function() {
