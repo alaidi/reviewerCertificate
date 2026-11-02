@@ -3,6 +3,7 @@
     <testsuites>
         <testsuite name="reviewerCertificate">
             <directory>tests</directory>
+            <exclude>tests/pkp</exclude>
         </testsuite>
     </testsuites>
 </phpunit>

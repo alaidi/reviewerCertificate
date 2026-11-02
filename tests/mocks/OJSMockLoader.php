@@ -31,8 +31,17 @@ class OJSMockLoader
         self::defineDataObject();
         self::defineDao();
         self::defineDaoResultFactory();
+        self::defineGenericPlugin();
 
         self::$initialized = true;
+    }
+
+    // Bare parent so CertificateGenerator can call the plugin's static key lists.
+    private static function defineGenericPlugin(): void
+    {
+        if (!class_exists('PKP\plugins\GenericPlugin', false)) {
+            eval('namespace PKP\plugins; abstract class GenericPlugin {}');
+        }
     }
 
     private static function defineCore(): void

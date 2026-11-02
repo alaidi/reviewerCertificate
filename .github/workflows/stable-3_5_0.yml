@@ -1,0 +1,34 @@
+# Branch pushes only: a version tag is already tested as the commit on its branch.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+name: reviewerCertificate
+jobs:
+  reviewerCertificate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - application: ojs
+            php-version: 8.3
+            database: mysql
+          - application: ojs
+            php-version: 8.2
+            database: mysql
+          - application: ojs
+            php-version: 8.3
+            database: pgsql
+          - application: ojs
+            php-version: 8.2
+            database: pgsql
+    name: reviewerCertificate
+    steps:
+      - uses: pkp/pkp-github-actions@v1
+        with:
+         node_version: 20
+         branch: 'stable-3_5_0'
+         repository: pkp
+         plugin: true
+         dataset_inject: true

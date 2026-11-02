@@ -37,3 +37,16 @@ require_once MOCKS_DIR . '/OJSMockLoader.php';
 require_once MOCKS_DIR . '/DatabaseMock.php';
 
 OJSMockLoader::initialize();
+
+// The plugin's own classes: Tests\ lives in tests/, everything else at the plugin root.
+spl_autoload_register(function (string $class): void {
+    $prefix = 'APP\\plugins\\generic\\reviewerCertificate\\';
+    if (strncmp($class, $prefix, strlen($prefix)) !== 0) {
+        return;
+    }
+    $relative = preg_replace('/^Tests\\\\/', 'tests\\', substr($class, strlen($prefix)));
+    $file = BASE_SYS_DIR . '/' . str_replace('\\', '/', $relative) . '.php';
+    if (is_file($file)) {
+        require_once $file;
+    }
+});

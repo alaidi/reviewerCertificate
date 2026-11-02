@@ -221,6 +221,9 @@ msgstr "(نسبة A4 أفقي، جودة شاشات ريتينا)"
 msgid "plugins.generic.reviewerCertificate.settings.backgroundSizeHint"
 msgstr "حجم الشهادة المعروضة"
 
+msgid "plugins.generic.reviewerCertificate.certificate.title"
+msgstr "شهادة تحكيم"
+
 msgid "plugins.generic.reviewerCertificate.certificate.print"
 msgstr "طباعة / حفظ بصيغة PDF"
 
