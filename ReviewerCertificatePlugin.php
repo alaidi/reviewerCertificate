@@ -62,6 +62,15 @@ class ReviewerCertificatePlugin extends GenericPlugin
             Hook::add('Templates::Reviewer::Review::Step3', $this->addCertificateLinkToReviewStep(...));
             Hook::add('TemplateManager::display', $this->addCertificatesMenuItem(...));
             Hook::add('LoadHandler', $this->setupListHandler(...));
+
+            // Audit F-4: propagate deletion of source records to the derived certificate
+            // rows, static public files and cert_saved_url_ settings. Hook names verified
+            // against OJS 3.5 core (submission/Repository.php, reviewAssignment/Repository.php,
+            // user/Repository.php).
+            Hook::add('Submission::delete', $this->deleteCertsForSubmission(...));
+            Hook::add('ReviewAssignment::delete', $this->deleteCertsForReviewAssignment(...));
+            Hook::add('User::delete', $this->deleteCertsForUser(...));
+            Hook::add('UserAction::mergeUsers', $this->revokeCertsForMergedUser(...));
         }
 
         return true;
@@ -359,12 +368,25 @@ class ReviewerCertificatePlugin extends GenericPlugin
             }
         }
 
-        $filename = 'reviewer_cert_' . $reviewId . '.html';
+        // Tokenized public filename (audit F-1): the random certificate code replaces the
+        // sequential reviewId as the only guessable component of the no-login URL. The
+        // legacy sequential name is no longer written.
+        $certCode = ($cert && $cert->getCertificateCode())
+            ? (string) $cert->getCertificateCode()
+            : (string) $reviewId;
+        $filename = 'reviewer_cert_' . $certCode . '.html';
         $filePath = $userDir . '/' . $filename;
 
         if (file_put_contents($filePath, $html) === false) {
             error_log('[ReviewerCertificate] Could not write certificate file: ' . $filePath);
             return null;
+        }
+
+        // Audit F-1/F-4: remove the legacy sequential-id file (if any) so the old
+        // guessable URL stops resolving once the tokenized filename is in place.
+        $legacyPath = $userDir . '/reviewer_cert_' . $reviewId . '.html';
+        if ($legacyPath !== $filePath && is_file($legacyPath)) {
+            @unlink($legacyPath);
         }
 
         $url = $request->getBaseUrl() . '/' . $filePath;
@@ -707,6 +729,131 @@ class ReviewerCertificatePlugin extends GenericPlugin
         return false;
     }
 
+    // ── Deletion propagation (audit F-4) ────────────────────────────────────
+
+    /**
+     * Hook callback (Submission::delete): remove every certificate derived from
+     * the deleted submission — DB row, static public file, saved-URL setting.
+     */
+    public function deleteCertsForSubmission(string $hookName, array $args): bool
+    {
+        [$submission] = $args;
+        if (!$submission) {
+            return false;
+        }
+        /** @var \APP\plugins\generic\reviewerCertificate\classes\ReviewerCertificateDAO $certDao */
+        $certDao = \PKP\db\DAORegistry::getDAO('ReviewerCertificateDAO');
+        $certs = $certDao->getBySubmissionId((int) $submission->getId());
+        while ($cert = $certs->next()) {
+            $this->_deleteCertificateArtifacts($cert);
+        }
+        return false;
+    }
+
+    /**
+     * Hook callback (ReviewAssignment::delete): remove the certificate of the
+     * deleted review assignment.
+     */
+    public function deleteCertsForReviewAssignment(string $hookName, array $args): bool
+    {
+        [$reviewAssignment] = $args;
+        if (!$reviewAssignment) {
+            return false;
+        }
+        /** @var \APP\plugins\generic\reviewerCertificate\classes\ReviewerCertificateDAO $certDao */
+        $certDao = \PKP\db\DAORegistry::getDAO('ReviewerCertificateDAO');
+        $cert = $certDao->getByReviewId((int) $reviewAssignment->getId());
+        if ($cert) {
+            $this->_deleteCertificateArtifacts($cert);
+        }
+        return false;
+    }
+
+    /**
+     * Hook callback (User::delete): remove every certificate issued to the
+     * deleted reviewer account. The user row may already be gone, so the
+     * username is taken from the passed object for file cleanup.
+     */
+    public function deleteCertsForUser(string $hookName, array $args): bool
+    {
+        [$user] = $args;
+        if (!$user) {
+            return false;
+        }
+        /** @var \APP\plugins\generic\reviewerCertificate\classes\ReviewerCertificateDAO $certDao */
+        $certDao = \PKP\db\DAORegistry::getDAO('ReviewerCertificateDAO');
+        $certs = $certDao->getByReviewerId((int) $user->getId());
+        while ($cert = $certs->next()) {
+            $this->_deleteCertificateArtifacts($cert, (string) $user->getUsername());
+        }
+        return false;
+    }
+
+    /**
+     * Hook callback (UserAction::mergeUsers): revoke (rather than transfer) the
+     * removed user's certificates. Fires before the old user row is deleted.
+     */
+    public function revokeCertsForMergedUser(string $hookName, array $args): bool
+    {
+        $oldUserId = (int) ($args[0] ?? 0);
+        if (!$oldUserId) {
+            return false;
+        }
+        $oldUser = Repo::user()->get($oldUserId);
+        $username = $oldUser ? (string) $oldUser->getUsername() : null;
+        /** @var \APP\plugins\generic\reviewerCertificate\classes\ReviewerCertificateDAO $certDao */
+        $certDao = \PKP\db\DAORegistry::getDAO('ReviewerCertificateDAO');
+        $certs = $certDao->getByReviewerId($oldUserId);
+        while ($cert = $certs->next()) {
+            $this->_deleteCertificateArtifacts($cert, $username);
+        }
+        return false;
+    }
+
+    /**
+     * Delete one certificate's derived artifacts: the static public HTML file
+     * (both the tokenized and the legacy sequential-id filename), the
+     * cert_saved_url_ plugin setting, and the DB row.
+     *
+     * @param \APP\plugins\generic\reviewerCertificate\classes\ReviewerCertificate $cert
+     * @param ?string $usernameOverride username for the file path when the user
+     *   row is already gone (User::delete)
+     */
+    private function _deleteCertificateArtifacts($cert, ?string $usernameOverride = null): void
+    {
+        $reviewId = (int) $cert->getReviewId();
+
+        $username = $usernameOverride;
+        if ($username === null || $username === '') {
+            $reviewer = Repo::user()->get((int) $cert->getReviewerId());
+            $username = $reviewer ? (string) $reviewer->getUsername() : null;
+        }
+
+        if ($username !== null && $username !== '') {
+            $safeUsername = preg_replace('/[^a-zA-Z0-9_\-]/', '_', $username);
+            $userDir = 'public/site/images/' . $safeUsername;
+            $candidates = [
+                $userDir . '/reviewer_cert_' . $cert->getCertificateCode() . '.html',
+                $userDir . '/reviewer_cert_' . $reviewId . '.html', // legacy pre-tokenization name
+            ];
+            foreach ($candidates as $path) {
+                if (is_file($path)) {
+                    @unlink($path);
+                }
+            }
+            if (is_dir($userDir)) {
+                @rmdir($userDir); // succeeds only when the directory is now empty
+            }
+        }
+
+        \PKP\db\DAORegistry::getDAO('PluginSettingsDAO')
+            ->deleteSetting((int) $cert->getContextId(), $this->getName(), 'cert_saved_url_' . $reviewId);
+
+        /** @var \APP\plugins\generic\reviewerCertificate\classes\ReviewerCertificateDAO $certDao */
+        $certDao = \PKP\db\DAORegistry::getDAO('ReviewerCertificateDAO');
+        $certDao->deleteById((int) $cert->getCertificateId());
+    }
+
     public function getDisplayName(): string
     {
         return __('plugins.generic.reviewerCertificate.displayName');
@@ -861,37 +1008,55 @@ class ReviewerCertificatePlugin extends GenericPlugin
                 // ── Edit / new template ──────────────────────────────────────────
             case 'editTemplate':
                 $templateId = (int) ($request->getUserVar('templateId') ?: 0);
-                if (!$templateId) {
-                    // "New template" — insert a fresh non-default row and edit it.
-                    $newTemplate = $templateDao->newDataObject();
-                    $newTemplate->setContextId($contextId);
-                    $newTemplate->setTemplateName('New Template');
-                    $newTemplate->setLayout('certificate');
-                    $newTemplate->setIsDefault(0);
-                    $newTemplate->setEnabled(1);
-                    $newTemplate->setDateCreated(\PKP\core\Core::getCurrentDate());
-                    $newTemplate->setDateModified(\PKP\core\Core::getCurrentDate());
-                    $templateId = $templateDao->insertObject($newTemplate);
+                if ($templateId) {
+                    // Ownership guard (audit F-2): mirrors deleteTemplate/setDefaultTemplate —
+                    // the template row must exist and belong to the caller's context.
+                    $existing = $templateDao->getById($templateId);
+                    if (!$existing || (int) $existing->getContextId() !== $contextId) {
+                        return new JSONMessage(false, __('plugins.generic.reviewerCertificate.templates.error.notFound'));
+                    }
                 }
                 if (!class_exists(ReviewerCertificateSettingsForm::class, false)) {
                     require_once __DIR__ . '/ReviewerCertificateSettingsForm.php';
                 }
+                // Audit F-6: no row insert on this GET-reachable verb (no CSRF token rides a
+                // GET). A "new template" renders a virtual form (templateId 0); the row is
+                // created by the settings form's execute() on the CSRF-validated save POST.
                 $form = new ReviewerCertificateSettingsForm($this, $contextId, $templateId);
                 $form->initData();
+                $form->setData('templateId', $templateId);
+                $form->setData('isNewTemplate', $templateId ? 0 : 1);
                 return new JSONMessage(true, $form->fetch($request));
 
                 // ── Save template ────────────────────────────────────────────────
             case 'saveTemplate':
+                // templateId semantics (audit F-2/F-6): >0 = update that (ownership-guarded)
+                // template; 0 with isNewTemplate = create a fresh row inside the CSRF-validated
+                // execute(); 0 without isNewTemplate = legacy "default template" save.
                 $templateId = (int) ($request->getUserVar('templateId') ?: 0);
+                $isNewTemplate = !$templateId && $request->getUserVar('isNewTemplate');
+                if ($templateId) {
+                    // Ownership guard (audit F-2): mirrors deleteTemplate/setDefaultTemplate.
+                    $existing = $templateDao->getById($templateId);
+                    if (!$existing || (int) $existing->getContextId() !== $contextId) {
+                        return new JSONMessage(false, __('plugins.generic.reviewerCertificate.templates.error.notFound'));
+                    }
+                }
                 if (!class_exists(ReviewerCertificateSettingsForm::class, false)) {
                     require_once __DIR__ . '/ReviewerCertificateSettingsForm.php';
                 }
-                $form = new ReviewerCertificateSettingsForm($this, $contextId, $templateId ?: null);
+                $form = new ReviewerCertificateSettingsForm(
+                    $this,
+                    $contextId,
+                    $templateId ? $templateId : ($isNewTemplate ? 0 : null)
+                );
                 $form->readInputData();
                 if ($form->validate()) {
                     $form->execute();
                     return new JSONMessage(true);
                 }
+                $form->setData('templateId', $templateId);
+                $form->setData('isNewTemplate', $templateId ? 0 : 1);
                 return new JSONMessage(true, $form->fetch($request));
 
                 // ── Delete template ──────────────────────────────────────────────

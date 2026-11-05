@@ -2,6 +2,20 @@
 
 All notable changes to `reviewerCertificate` are documented in this file.
 
+## 1.5.0.2 - 2026-11-03
+
+Security release addressing the findings of a scoped source security audit (10 candidates, 6 confirmed, independently verified).
+
+- Security: static certificate files are no longer written under a guessable sequential-id name. The no-login filename now uses the certificate's random 16-hex verification code, the legacy `{reviewId}` file is removed on regeneration, and the four legacy HTML certificates in `public/` must be removed on upgrade (regenerate via certificate view/PDF or the admin refresh action).
+- Security: `editTemplate` and `saveTemplate` now verify that the target template row belongs to the caller's journal, matching `deleteTemplate`/`setDefaultTemplate` (cross-journal read/write previously possible with a crafted `templateId`).
+- Security: the `editTemplate` verb no longer inserts template rows on an unauthenticated-CSRF GET request. Rows are created inside the CSRF-validated save (`templateId=0` + `isNewTemplate=1` now mean "virtual new template"). Saving a specific template now also updates that template instead of silently writing to the journal default.
+- Security: reflected XSS fixed in the certificate list pages — `searchQuery` is now escaped before being passed as a `{translate}` parameter (both gateway and dashboard lists).
+- Security: the public verification endpoint now fails closed for context-less (site-level) requests instead of skipping the journal-isolation check.
+- Security: certificate rows, their public static files and saved-URL settings are now deleted when the underlying submission, review assignment, or reviewer account is deleted or merged (previously they survived every lifecycle event and plugin uninstall left them orphaned).
+- Security: settings uploads (signature/logo/background) are restricted server-side to `jpg/jpeg/png/gif/webp` before being copied into the web-served `public/journals/{id}` directory.
+- Security: image URL settings (`signatureUrl`, `customLogoUrl`, `backgroundImageUrl`) are restricted to `http(s)`/root-relative targets; other schemes (`javascript:`, `data:`, `file:`) are dropped at save.
+- Security: server-side PDF conversion writes to an unpredictable, exclusively-created temporary file (core `FileManager::getTemporaryFile()`, `chmod 0600`) instead of a predictable shared-temp path.
+
 ## 1.5.0.1 - 2026-06-24
 
 - Fixed: repackaged the release so online upgrades now include the `Element Font Sizes` controls that were already present in the source tree.

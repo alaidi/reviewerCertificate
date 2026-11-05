@@ -43,6 +43,26 @@ class ReviewerCertificateDAO extends DAO
         return $row ? $this->_fromRow((array) $row) : null;
     }
 
+    /** All certificates derived from one submission (deletion propagation, audit F-4). */
+    public function getBySubmissionId($submissionId): DAOResultFactory
+    {
+        $result = $this->retrieve(
+            'SELECT * FROM reviewer_certificates WHERE submission_id = ? ORDER BY certificate_id ASC',
+            [(int) $submissionId]
+        );
+        return new DAOResultFactory($result, $this, '_fromRow');
+    }
+
+    /** All certificates issued to one reviewer (deletion propagation, audit F-4). */
+    public function getByReviewerId($reviewerId): DAOResultFactory
+    {
+        $result = $this->retrieve(
+            'SELECT * FROM reviewer_certificates WHERE reviewer_id = ? ORDER BY certificate_id ASC',
+            [(int) $reviewerId]
+        );
+        return new DAOResultFactory($result, $this, '_fromRow');
+    }
+
     public function getByCertificateCode($code): ?ReviewerCertificate
     {
         $row = $this->retrieve(

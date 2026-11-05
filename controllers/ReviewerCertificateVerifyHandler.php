@@ -63,7 +63,9 @@ class ReviewerCertificateVerifyHandler extends Handler
             $cert = $dao ? $dao->getByCertificateCode($code) : null;
 
             // Context isolation: reject codes that belong to another journal.
-            if ($cert && $context && (int) $cert->getContextId() !== (int) $context->getId()) {
+            // Audit F-5: fail closed — a context-less (site-level) request verifies
+            // nothing instead of skipping the isolation check.
+            if ($cert && (!$context || (int) $cert->getContextId() !== (int) $context->getId())) {
                 $cert = null;
             }
 

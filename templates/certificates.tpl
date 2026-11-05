@@ -221,7 +221,7 @@
 			{else}
 			<div class="empty">
 				{if $searchQuery !== ''}
-				{translate key="plugins.generic.reviewerCertificate.list.noResults" query=$searchQuery}
+				{translate key="plugins.generic.reviewerCertificate.list.noResults" query=$searchQuery|escape}
 				{else}
 				{translate key="plugins.generic.reviewerCertificate.list.empty"}
 				{/if}

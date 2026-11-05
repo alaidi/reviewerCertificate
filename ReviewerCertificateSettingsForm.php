@@ -35,8 +35,13 @@ class ReviewerCertificateSettingsForm extends Form
         $this->_journalId = $journalId;
         $this->_plugin = $plugin;
 
+        // templateId semantics (audit F-2/F-6): >0 = an existing row (form reads/writes it);
+        // 0 = a virtual "new template" — no row exists yet, execute() inserts it on the
+        // CSRF-validated save; null = the context's default template (lookup or lazy create).
         if ($templateId !== null && $templateId > 0) {
             $this->templateId = $templateId;
+        } elseif ($templateId === 0) {
+            $this->templateId = 0;
         } else {
             /** @var \APP\plugins\generic\reviewerCertificate\classes\ReviewerCertificateTemplateDAO $templateDao */
             $templateDao = DAORegistry::getDAO('ReviewerCertificateTemplateDAO');
@@ -271,6 +276,21 @@ class ReviewerCertificateSettingsForm extends Form
         /** @var \APP\plugins\generic\reviewerCertificate\classes\ReviewerCertificateTemplateDAO $templateDao */
         $templateDao = DAORegistry::getDAO('ReviewerCertificateTemplateDAO');
 
+        // Audit F-6: a virtual "new template" (templateId 0) inserts its row here — on the
+        // CSRF-validated save POST (FormValidatorPost + FormValidatorCSRF ran in validate())
+        // — never on the GET-reachable editTemplate verb.
+        if ($tid === 0) {
+            $newTemplate = $templateDao->newDataObject();
+            $newTemplate->setContextId($id);
+            $newTemplate->setTemplateName('New Template');
+            $newTemplate->setLayout('certificate');
+            $newTemplate->setIsDefault(0);
+            $newTemplate->setEnabled(1);
+            $newTemplate->setDateCreated(\PKP\core\Core::getCurrentDate());
+            $newTemplate->setDateModified(\PKP\core\Core::getCurrentDate());
+            $tid = $this->templateId = $templateDao->insertObject($newTemplate);
+        }
+
         // Localized text fields — stored per locale as individual setting rows
         $supportedLocales = Locale::getSupportedFormLocales();
 
@@ -376,9 +396,20 @@ class ReviewerCertificateSettingsForm extends Form
         // wkhtmltopdf path: system-level binary path — stays in plugin_settings
         $p->updateSetting($id, 'wkhtmltopdfPath', trim($this->getData('wkhtmltopdfPath') ?? ''));
 
-        $templateDao->upsertSetting($tid, 'signatureUrl', (string) ($this->getData('signatureUrl') ?? ''));
-        $templateDao->upsertSetting($tid, 'customLogoUrl', (string) ($this->getData('customLogoUrl') ?? ''));
-        $templateDao->upsertSetting($tid, 'backgroundImageUrl', (string) ($this->getData('backgroundImageUrl') ?? ''));
+        // Audit NV-2: these image URL settings are fetched server-side during PDF
+        // generation and rendered into certificate pages — restrict them to http(s)
+        // absolute or root-relative targets; anything else (javascript:, data:, file:, ...)
+        // is dropped rather than stored.
+        $sanitizeImageUrl = function ($raw): string {
+            $url = trim((string) ($raw ?? ''));
+            if ($url === '' || preg_match('#^https?://#i', $url) || str_starts_with($url, '/')) {
+                return $url;
+            }
+            return '';
+        };
+        $templateDao->upsertSetting($tid, 'signatureUrl', $sanitizeImageUrl($this->getData('signatureUrl')));
+        $templateDao->upsertSetting($tid, 'customLogoUrl', $sanitizeImageUrl($this->getData('customLogoUrl')));
+        $templateDao->upsertSetting($tid, 'backgroundImageUrl', $sanitizeImageUrl($this->getData('backgroundImageUrl')));
 
         // Process any uploaded temporary files (these override the URL text fields)
         $request = Application::get()->getRequest();
@@ -400,6 +431,15 @@ class ReviewerCertificateSettingsForm extends Form
             }
 
             $ext = strtolower(pathinfo($temporaryFile->getOriginalFileName(), PATHINFO_EXTENSION)) ?: 'jpg';
+
+            // Audit NV-1: server-side extension allowlist. The promoted file lands in the
+            // web-served public/journals/{id} directory, so never trust the client-supplied
+            // filename (a .php upload there is interpreter-mapped on classic deployments).
+            $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+            if (!in_array($ext, $allowedExtensions, true)) {
+                $temporaryFileManager->deleteById($tempFileId, $user->getId());
+                continue;
+            }
 
             // Unique filename per upload. A fixed name (e.g.
             // reviewer_cert_signature.jpg) keeps the same URL across

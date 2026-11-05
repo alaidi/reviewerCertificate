@@ -141,10 +141,16 @@ function rcApplyTheme(name) {ldelim}
 </script>
 
 <form class="pkp_form" id="reviewerCertificateSettingsForm" method="post"
-	action="{url router=PKP\core\PKPApplication::ROUTE_COMPONENT op="manage" category="generic" plugin=$pluginName verb="settings" save=true}">
+	action="{url router=PKP\core\PKPApplication::ROUTE_COMPONENT op="manage" category="generic" plugin=$pluginName verb="saveTemplate"}">
 
 	{csrf}
 	{include file="common/formErrors.tpl"}
+
+	{* Audit F-6: which template this save targets. isNewTemplate=1 lets saveTemplate
+	   create the row inside the CSRF-validated save (the GET-reachable editTemplate
+	   verb no longer inserts rows on its own). *}
+	<input type="hidden" name="templateId" value="{$templateId|default:0|escape}">
+	<input type="hidden" name="isNewTemplate" value="{$isNewTemplate|default:0|escape}">
 
 	{* Per-element drag offsets (logo/text/etc.), updated live by the preview. *}
 	<input type="hidden" id="elementOffsets" name="elementOffsets" value="{$elementOffsets|escape}">

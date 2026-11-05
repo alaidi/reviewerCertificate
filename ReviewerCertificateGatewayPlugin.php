@@ -531,12 +531,20 @@ class ReviewerCertificateGatewayPlugin extends GatewayPlugin
         $contextId = $context->getId();
         $reviewId = $reviewAssignment->getId();
         $safeUsername = preg_replace('/[^a-zA-Z0-9_\-]/', '_', $reviewer->getUsername());
-        $htmlFile = 'public/site/images/' . $safeUsername . '/reviewer_cert_' . $reviewId . '.html';
 
         // Always regenerate from the current template/settings so the PDF
         // reflects the latest design, colours and locale (the saved file is
         // otherwise frozen at thank-reviewer time).
         $this->_parentPlugin->generateAndSaveCertificate($request, $reviewAssignment, $context);
+
+        // Audit F-1: resolve the tokenized filename the writer used (random certificate
+        // code) instead of reconstructing the legacy sequential-id name.
+        $certDao = \PKP\db\DAORegistry::getDAO('ReviewerCertificateDAO');
+        $cert = $certDao->getByReviewId((int) $reviewId);
+        $certCode = ($cert && $cert->getCertificateCode())
+            ? (string) $cert->getCertificateCode()
+            : (string) $reviewId;
+        $htmlFile = 'public/site/images/' . $safeUsername . '/reviewer_cert_' . $certCode . '.html';
 
         if (!file_exists($htmlFile)) {
             error_log('[ReviewerCertificate] HTML source file not found for PDF: ' . $htmlFile);
@@ -553,7 +561,13 @@ class ReviewerCertificateGatewayPlugin extends GatewayPlugin
             return false;
         }
 
-        $pdfPath = sys_get_temp_dir() . '/rc_cert_' . $reviewId . '_' . getmypid() . '.pdf';
+        // Audit NV-3: unpredictable, exclusively-created temp file via the core helper
+        // (random suffix + 'x+' create) instead of a predictable
+        // rc_cert_{reviewId}_{pid}.pdf in the shared temp directory; 0600 so the
+        // certificate content is not world-readable during the generation window.
+        $tempFile = \PKP\file\FileManager::getTemporaryFile('rc_cert_', '.pdf');
+        $pdfPath = $tempFile->getPathname();
+        chmod($pdfPath, 0600);
 
         $cmd = escapeshellarg($wkhtmltopdf)
             . ' --page-width 297mm --page-height 210mm'

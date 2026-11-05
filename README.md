@@ -60,7 +60,7 @@ install — the plugin only registers a gateway and a few hooks while enabled.
 
    ```bash
    cd /path/to/ojs/plugins/generic
-   tar -xzf ~/Downloads/reviewerCertificate-1.5.0.1.tar.gz
+   tar -xzf ~/Downloads/reviewerCertificate-1.5.0.2.tar.gz
    # ensure the extracted folder is exactly: reviewerCertificate/
    ```
 
@@ -79,7 +79,7 @@ install — the plugin only registers a gateway and a few hooks while enabled.
 ```bash
 cd /path/to/ojs/plugins/generic
 git clone https://github.com/alaidi/reviewerCertificate.git
-git -C reviewerCertificate checkout v1.5.0.1
+git -C reviewerCertificate checkout v1.5.0.2
 ```
 
 Then enable it from the Plugins page as in Option A.
@@ -250,6 +250,16 @@ language.
 > and correct it before saving.
 
 ## Changelog
+
+### 1.5.0.2 — 2026-11-03
+
+- **Security:** static certificate files no longer use the guessable sequential review ID in their no-login filename — the random 16-hex verification code is used instead, and the legacy file is removed on regeneration
+- **Security:** `editTemplate`/`saveTemplate` now verify the target template belongs to the caller's journal (matching `deleteTemplate`/`setDefaultTemplate`)
+- **Security:** template rows are no longer inserted on an unauthenticated-CSRF GET; creation happens inside the CSRF-validated save (saving a specific template also updates that template rather than the journal default)
+- **Security:** reflected XSS fixed in the certificate list pages (`searchQuery` escaped before `{translate}` substitution)
+- **Security:** the public verification endpoint fails closed for site-level (context-less) requests
+- **Security:** certificates, their public files and saved-URL settings are deleted when the underlying submission, review assignment, or reviewer account is deleted or merged
+- **Security:** settings uploads are restricted server-side to `jpg/jpeg/png/gif/webp`; image URL settings are restricted to `http(s)`/root-relative targets; PDF conversion uses an unpredictable, exclusively-created temp file
 
 ### 1.5.0.1 — 2026-06-24
 
