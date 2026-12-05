@@ -13,7 +13,8 @@ plugin=plugins/generic/reviewerCertificate
 # The plugin is copied in after OJS was installed: register it and create its tables.
 php lib/pkp/tools/installPluginVersion.php $plugin/version.xml
 
-npx cypress run  --headless --browser chrome  --config '{"specPattern":["plugins/generic/reviewerCertificate/cypress/tests/functional/*.cy.js"]}'
+# PKP_CYPRESS_BROWSER: the Chrome 157 that pkp-github-actions sets up, as Chrome 158 breaks Cypress 12 (pkp/pkp-lib#13907)
+npx cypress run --headless --browser "${PKP_CYPRESS_BROWSER:-chrome}" --config '{"specPattern":["plugins/generic/reviewerCertificate/cypress/tests/functional/*.cy.js"]}'
 cypress=$?
 [ $cypress -ne 0 ] && status=$cypress
 
